@@ -42,6 +42,10 @@
   .block .save { background: #171717; color: #fff; border: none; border-radius: 8px; padding: 6px 12px; font-weight: 500; cursor: pointer; }
   .block .cancel { background: none; border: none; color: #737373; cursor: pointer; }
   .empty { color: #737373; font-size: 0.875rem; margin-top: 8px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .tabs button { flex: 1; border: 1px solid #e5e5e5; background: #fff; color: #737373; border-radius: 10px; padding: 9px 0; font-size: 0.9rem; font-weight: 500; cursor: pointer; }
+  .tabs button.active { background: #171717; color: #fff; border-color: #171717; }
+  .month-meta { color: #737373; font-size: 0.75rem; margin: 4px 0 0; }
   #bar { position: fixed; left: 0; right: 0; bottom: 0; border-top: 1px solid #e5e5e5; background: #fff; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
   #bar-inner { max-width: 640px; margin: 0 auto; }
   #live { text-align: center; font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; margin: 0 0 8px; }
@@ -65,9 +69,20 @@
     <div><p class="label">Dieser Monat</p><p class="value" id="total-month">0:00 h</p></div>
   </section>
 
+  <nav class="tabs">
+    <button type="button" id="tab-days" class="active">Tage</button>
+    <button type="button" id="tab-months">Monate</button>
+  </nav>
+
   <p id="error" hidden></p>
 
-  <ol class="days" id="days"></ol>
+  <div id="view-days">
+    <ol class="days" id="days"></ol>
+  </div>
+
+  <div id="view-months" hidden>
+    <ol class="days" id="months"></ol>
+  </div>
 
   <div class="filebar">
     <button type="button" id="export">Daten sichern</button>
@@ -233,9 +248,29 @@ function periodTotals(days, today) {
   return { week, month };
 }
 
+const monthFormat = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric" });
+
+function monthLabel(month) {
+  const [y, m] = month.split("-").map(Number);
+  return monthFormat.format(new Date(Date.UTC(y, (m || 1) - 1, 15)));
+}
+
+function buildMonths(days) {
+  const byMonth = new Map();
+  for (const day of days) {
+    const month = day.day.slice(0, 7);
+    if (!byMonth.has(month)) byMonth.set(month, { month, total: 0, daysWorked: 0 });
+    const bucket = byMonth.get(month);
+    bucket.total += day.total;
+    if (day.total > 0) bucket.daysWorked += 1;
+  }
+  return [...byMonth.values()];
+}
+
 let entries = loadEntries();
 let editingId = null;
 let timerId = null;
+let view = "days";
 
 function showError(message) {
   const box = document.getElementById("error");
@@ -263,6 +298,17 @@ function render() {
   for (const day of [...days].reverse()) {
     list.appendChild(dayNode(day, today));
   }
+
+  const months = buildMonths(days);
+  const monthsList = document.getElementById("months");
+  monthsList.replaceChildren();
+  for (const bucket of [...months].reverse()) {
+    monthsList.appendChild(monthNode(bucket));
+  }
+  document.getElementById("tab-days").className = view === "days" ? "active" : "";
+  document.getElementById("tab-months").className = view === "months" ? "active" : "";
+  document.getElementById("view-days").hidden = view !== "days";
+  document.getElementById("view-months").hidden = view !== "months";
 
   const toggle = document.getElementById("toggle");
   const live = document.getElementById("live");
@@ -323,6 +369,30 @@ function dayNode(day, today) {
     blocks.appendChild(blockNode(block));
   }
   li.appendChild(blocks);
+  return li;
+}
+
+function monthNode(bucket) {
+  const li = document.createElement("li");
+  li.className = "day";
+
+  const head = document.createElement("div");
+  head.className = "day-head";
+  const name = document.createElement("span");
+  name.className = "name";
+  name.textContent = monthLabel(bucket.month);
+  const total = document.createElement("span");
+  total.className = "total";
+  total.textContent = formatDuration(bucket.total);
+  head.append(name, total);
+  li.appendChild(head);
+
+  const meta = document.createElement("p");
+  meta.className = "month-meta";
+  meta.textContent = bucket.daysWorked === 0
+    ? "Keine Zeit erfasst"
+    : `An ${bucket.daysWorked} ${bucket.daysWorked === 1 ? "Tag" : "Tagen"} erfasst`;
+  li.appendChild(meta);
   return li;
 }
 
@@ -462,6 +532,16 @@ document.getElementById("import").onchange = (event) => {
   };
   reader.readAsText(file);
   event.target.value = "";
+};
+
+document.getElementById("tab-days").onclick = () => {
+  view = "days";
+  render();
+};
+
+document.getElementById("tab-months").onclick = () => {
+  view = "months";
+  render();
 };
 
 render();
